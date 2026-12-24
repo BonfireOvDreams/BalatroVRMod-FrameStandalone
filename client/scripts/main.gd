@@ -5289,7 +5289,7 @@ func _start_xr() -> bool:
 ## Pixels per eye (each side) compared to the headset's default. Playing on the Steam Frame itself, each
 ## background gets what its chip can draw at 80 Hz (measured): the casino is the heavy one.
 ## BALATRO_VR_SCALE / _MAX / _LIGHT override them (casino / Performance: Max / the other backgrounds).
-const FRAME_SCALES := {"": 1.0, "_MAX": 1.5, "_LIGHT": 1.8}
+const FRAME_SCALES := {"": 1.0, "_MAX": 1.2, "_LIGHT": 1.8}
 
 func _render_scale(kind := "") -> float:
 	var s := OS.get_environment("BALATRO_VR_SCALE" + kind)

@@ -36,11 +36,24 @@ Sharpness, in a file `settings.env` in the install folder (1.0 is the headset's 
 
 ```
 BALATRO_VR_SCALE=1.0
-BALATRO_VR_SCALE_MAX=1.5
+BALATRO_VR_SCALE_MAX=1.2
 BALATRO_VR_SCALE_LIGHT=1.8
 ```
 
 In that order: the full casino, Performance: Max, the other backgrounds. Lower is lighter on the battery.
+
+## Battery
+
+Measured in play with Performance: Max, whole headset:
+
+| SteamOS profile | Frame rate | GPU limit | Power |
+|---|---|---|---|
+| Performance | 80 fps (80 Hz) | 903 MHz | 15.0 W |
+| Playtime | 36 fps (72 Hz) | 629 MHz | 11.1 W |
+
+Playtime runs the game at half rate: about a quarter less power, but cards and hands move less smoothly. In between, keep
+the full frame rate and only lower the GPU clock in SteamOS's performance settings. The Dark background needs less power
+than the casino or its table.
 
 ## Problems
 
