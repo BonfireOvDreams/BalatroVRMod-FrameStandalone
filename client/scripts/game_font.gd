@@ -16,7 +16,7 @@ static func load_from(data: Dictionary) -> bool:
 	f.data = bytes
 	f.multichannel_signed_distance_field = true # sharp pixel edges at any distance
 	f.msdf_pixel_range = 8
-	f.generate_mipmaps = true
+	f.generate_mipmaps = false # (small mipmaps of a distance field only blur the letters)
 	if f.get_font_name() == "":
 		push_warning("Schrift '%s' konnte nicht gelesen werden" % data.get("file", "?"))
 		return false

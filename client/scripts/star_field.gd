@@ -9,7 +9,7 @@ const NEAR := 0.8                       # no stars closer than this to the face 
 const FAR := 3.0                        # ... nor farther away than this
 const HEIGHT := Vector2(-1.3, 1.4)      # below / above eye level
 const AMBIENT_AMOUNT := 60
-const BURST_AMOUNT := 200
+const BURST_AMOUNT := 60
 
 var _ambient: CPUParticles3D
 var _burst: CPUParticles3D
@@ -38,7 +38,7 @@ func set_ambient(on: bool) -> void:
 
 
 ## Many stars for `seconds`.
-func burst(seconds := 3.5) -> void:
+func burst(seconds := 2.5) -> void:
 	_burst_left = maxf(_burst_left, seconds)
 	_burst.emitting = true
 

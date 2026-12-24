@@ -22,3 +22,6 @@ client/tutorial/*
 client/addons/godotopenxrvendors/
 client/android/
 quest/host/.work/
+# Steam Frame package: downloaded parts
+frame/.work/
+__pycache__/

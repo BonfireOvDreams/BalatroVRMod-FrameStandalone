@@ -1420,6 +1420,10 @@ local function build_state()
         state = G.STATE or 0,
         state_name = state_name(G.STATE),
         in_run = in_run,
+        -- the colours of the swirl behind the game (the main menu's is red and blue)
+        background = in_run and { c = col(G.C.BACKGROUND.C), l = col(G.C.BACKGROUND.L), d = col(G.C.BACKGROUND.D),
+                                  contrast = r2(G.C.BACKGROUND.contrast) }
+            or { c = col(G.C.RED), l = col(G.C.BLUE), d = arr({ 0.09, 0.14, 0.15, 1 }), contrast = 1.5 },
         won = (in_run and game.won) and true or false, -- set by win_game() after the Ante 8 boss
         deck = {
             back_name = back and back.name or "",

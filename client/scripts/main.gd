@@ -111,7 +111,7 @@ const DECK_COLORS := {
 	"b_anaglyph": Color(0.3, 0.75, 0.8), "b_plasma": Color(0.6, 0.3, 0.85), "b_erratic": Color(0.9, 0.45, 0.15),
 }
 
-enum Backdrop { DARK, ROOM, PASSTHROUGH } # DARK: a calm near-black backdrop (no casino)
+enum Backdrop { DARK, ROOM, PASSTHROUGH, SWIRL } # DARK: a calm near-black backdrop (no casino); SWIRL: the game's paint swirl
 # PASSTHROUGH: the headset's own camera view through OpenXR alpha blending (only offered when the runtime supports it)
 
 var _server := TCPServer.new()
@@ -149,6 +149,8 @@ var _casino: CasinoRoom       # virtual casino when there is no passthrough
 var _sun: DirectionalLight3D
 var _env: Environment
 var _backdrop := Backdrop.ROOM
+var _swirl: SwirlSky
+var _bench: Bench                # frame times for the log, only when asked for (see bench.gd)
 var _layout_placed := false
 
 # Balatro boot: it loads all assets before mods (and our bridge) start, so we watch for the
@@ -287,7 +289,12 @@ func _process(delta: float) -> void:
 	_stars.set_ambient(Time.get_ticks_msec() / 1000.0 < _star_shower_until) # a new star joker's shower
 	_tick_achievements(delta)
 	_confetti.follow(_stars.global_position)
-	if _casino.visible: # the card table stays under the shop and jokers, at the Joker Board's height
+	if _swirl.visible:
+		_swirl.global_position = _stars.global_position
+		_swirl.rotation.y = _layout.global_rotation.y # the swirl's middle straight ahead
+		_swirl.calm = _calm
+		_swirl.dim = move_toward(_swirl.dim, 1.0 if _tension else 0.0, delta)
+	if _casino.visible or _casino.table_only: # the card table stays under the shop and jokers, at the Joker Board's height
 		# (the felt 3 mm under where things stand: no gap you could see, and the joker board's mat in
 		# the layout mode lies clearly above it instead of flickering in the same plane)
 		_casino.place_table(_table_frame(), _table_surface_y() - 0.001) # (follows the joker board)
@@ -397,6 +404,13 @@ func _poll_network() -> void:
 
 
 func _handle_message(line: String) -> void:
+	var began := Time.get_ticks_usec()
+	_handle_message_now(line)
+	if _bench != null:
+		_bench.message_took(line, (Time.get_ticks_usec() - began) / 1000.0)
+
+
+func _handle_message_now(line: String) -> void:
 	var msg = JSON.parse_string(line)
 	if typeof(msg) != TYPE_DICTIONARY:
 		return
@@ -3723,10 +3737,10 @@ func _toggle_wrist_menu() -> void:
 					_send_flags()},
 			{"col": 0, "label": func(): return "Mode: " + ("Standing" if _standing else "Sitting"), "action": func(): _set_standing(not _standing)},
 			{"col": 0, "label": func(): return "Switch Hands", "action": func(): _set_left_handed(not _left_handed)},
-			{"col": 0, "label": func(): return "Background: " + ["Dark", "Casino", "Passthrough"][_backdrop], "action": func(): _next_backdrop()},
+			{"col": 0, "label": func(): return "Background: " + ["Dark", "Casino", "Passthrough", "Swirl"][_backdrop], "action": func(): _next_backdrop()},
 			{"col": 0, "label": func(): return "Calm Lights: " + ("On" if _calm else "Off"), "action": func(): _set_calm(not _calm)},
 			{"col": 0, "label": func(): return "Casino Sounds: " + ("On" if _ambience_on else "Off"), "action": func(): _set_ambience(not _ambience_on)},
-			{"col": 0, "label": func(): return "Performance: " + ("On" if _perf else "Off"), "action": func(): _set_perf(not _perf)},
+			{"col": 0, "label": func(): return "Performance: " + _perf_name(), "action": func(): _next_perf()},
 			# right: the game (its Run Info and Options in their colours from the game), help, extras
 			{"col": 1, "colour": Color(0.996, 0.373, 0.333), "label": func(): return "Run Info", "action": func(): # (the run panel's buttons: not shown in VR)
 				_wrist.visible = false
@@ -3813,6 +3827,7 @@ func _load_settings() -> void:
 			_wheel_mode = "Real"
 		_standing = cfg.get_value("settings", "standing", false)
 		_perf = cfg.get_value("settings", "performance", true)
+		_bare = _perf and cfg.get_value("settings", "bare_casino", false)
 	_casino.ambience.set_active(_backdrop == Backdrop.ROOM and _ambience_on)
 	_casino.set_calm(_calm)
 	_apply_perf()
@@ -5136,6 +5151,7 @@ func _available_backdrops() -> Array:
 	if _passthrough_supported():
 		modes.append(Backdrop.PASSTHROUGH) # real passthrough through the headset's cameras
 	modes.append(Backdrop.DARK)
+	modes.append(Backdrop.SWIRL)
 	modes.append(Backdrop.ROOM)
 	return modes
 
@@ -5154,8 +5170,13 @@ func _next_backdrop() -> void:
 func _set_backdrop(mode: Backdrop) -> void:
 	_backdrop = mode
 	_set_blob_shadows(false)
-	var see_through := mode != Backdrop.ROOM
+	var room := _in_room() # the whole casino
+	var see_through := not room
 	_casino.visible = not see_through
+	_casino.set_table_only(mode == Backdrop.ROOM and _bare)
+	_swirl.visible = mode == Backdrop.SWIRL or (mode == Backdrop.ROOM and _bare)
+	if _vr and _xr is OpenXRInterface: # everything but the casino is light work: spend it on sharper text
+		(_xr as OpenXRInterface).render_target_size_multiplier = _render_scale("" if room else ("_MAX" if mode == Backdrop.ROOM else "_LIGHT"))
 	# the casino is lit by its own warm lamps; in passthrough the neutral light shows models best
 	_sun.light_energy = 0.08 if not see_through else 1.0 # late at night: neon and the table lamp light the room
 	_env.ambient_light_color = Color(0.2, 0.17, 0.26) if not see_through else Color(0.6, 0.6, 0.6)
@@ -5166,15 +5187,15 @@ func _set_backdrop(mode: Backdrop) -> void:
 	if _vr and not _hand_items.is_empty():
 		_rebuild_hand(_hand_items)
 	_board.hide_dimmers = see_through
-	_env.glow_enabled = mode == Backdrop.ROOM and not _perf # bloom halos would smear the passthrough alpha (performance mode: no bloom)
+	_env.glow_enabled = room and not _perf # bloom halos would smear the passthrough alpha (performance mode: no bloom)
 	# the casino: smoky air that swallows the far corners, filmic colours with a bit more contrast
 	# (passthrough stays neutral)
-	_env.fog_enabled = mode == Backdrop.ROOM
-	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC if mode == Backdrop.ROOM else Environment.TONE_MAPPER_LINEAR
-	_env.adjustment_enabled = mode == Backdrop.ROOM
+	_env.fog_enabled = room
+	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC if room else Environment.TONE_MAPPER_LINEAR
+	_env.adjustment_enabled = room
 	_jimbo.visible = mode == Backdrop.ROOM and _jimbo_on # Jimbo only sits at the virtual casino table (and can be sent away)
 	_casino.ambience.set_active(mode == Backdrop.ROOM and _ambience_on) # the casino's slot machines, glasses, chips
-	_set_room_reverb(mode == Backdrop.ROOM)
+	_set_room_reverb(room)
 	_stars.set_hard_edges(flat)
 	_confetti.set_hard_edges(flat)
 	if not _last_scene.is_empty():
@@ -5197,6 +5218,13 @@ func _set_backdrop(mode: Backdrop) -> void:
 			_env.background_mode = Environment.BG_COLOR
 			_env.background_color = Color(0.03, 0.03, 0.035)
 			_set_status("Background: dark")
+		Backdrop.SWIRL:
+			if _vr:
+				_xr.environment_blend_mode = XRInterface.XR_ENV_BLEND_MODE_OPAQUE
+			get_viewport().transparent_bg = false
+			_env.background_mode = Environment.BG_COLOR
+			_env.background_color = Color.BLACK
+			_set_status("Background: swirl")
 		Backdrop.ROOM:
 			if _vr:
 				_xr.environment_blend_mode = XRInterface.XR_ENV_BLEND_MODE_OPAQUE
@@ -5244,10 +5272,11 @@ func _start_xr() -> bool:
 	# Performance mode only trims effects, never the picture: more pixels than the headset's default
 	# (sharper card text); the game is calm, so a lower frame rate is fine.
 	if _xr is OpenXRInterface:
-		(_xr as OpenXRInterface).render_target_size_multiplier = RENDER_SCALE
+		(_xr as OpenXRInterface).render_target_size_multiplier = _render_scale()
 	var cfg := ConfigFile.new()
 	cfg.load(LAYOUT_FILE) # (no file on a fresh install: performance mode on)
 	_perf = cfg.get_value("settings", "performance", true)
+	_bare = _perf and cfg.get_value("settings", "bare_casino", false)
 	if not _xr.initialize():
 		return false
 	get_viewport().use_xr = true
@@ -5257,6 +5286,18 @@ func _start_xr() -> bool:
 	return true
 
 
+## Pixels per eye (each side) compared to the headset's default. Playing on the Steam Frame itself, each
+## background gets what its chip can draw at 80 Hz (measured): the casino is the heavy one.
+## BALATRO_VR_SCALE / _MAX / _LIGHT override them (casino / Performance: Max / the other backgrounds).
+const FRAME_SCALES := {"": 1.0, "_MAX": 1.5, "_LIGHT": 1.8}
+
+func _render_scale(kind := "") -> float:
+	var s := OS.get_environment("BALATRO_VR_SCALE" + kind)
+	if s.is_valid_float():
+		return clampf(s.to_float(), 0.5, 2.0)
+	return FRAME_SCALES[kind] if OS.has_feature("linux") and OS.has_feature("arm64") else RENDER_SCALE
+
+
 ## MSAA for the headset: 4x, or 2x in performance mode.
 func _perf_msaa() -> Viewport.MSAA:
 	return Viewport.MSAA_2X if _perf else Viewport.MSAA_4X
@@ -5264,20 +5305,44 @@ func _perf_msaa() -> Viewport.MSAA:
 
 ## "Performance" in the VR menu (on by default: the headset's GPU): 2x instead of 4x MSAA, no bloom, no shadows and the
 ## room's side lamps off. Kept in the settings.
-func _set_perf(on: bool) -> void:
+func _set_perf(on: bool, bare := false) -> void:
 	_perf = on
+	if _bare != (on and bare):
+		_bare = on and bare
+		_set_backdrop(_backdrop)
 	_apply_perf()
 	var cfg := ConfigFile.new()
 	cfg.load(LAYOUT_FILE)
 	cfg.set_value("settings", "performance", on)
+	cfg.set_value("settings", "bare_casino", _bare)
 	cfg.save(LAYOUT_FILE)
-	_set_status("Performance mode on" if on else "Performance mode off")
+	_set_status("Performance: casino table only" if _bare else ("Performance mode on" if on else "Performance mode off"))
+
+
+## Performance: Off -> On -> Max. Max also leaves the casino away but for the card table (and the
+## planets), with the game's swirl in the distance; the other backgrounds are the same as with On.
+func _next_perf() -> void:
+	if not _perf:
+		_set_perf(true)
+	elif not _bare:
+		_set_perf(true, true)
+	else:
+		_set_perf(false)
+
+
+func _perf_name() -> String:
+	return ("Max" if _bare else "On") if _perf else "Off"
+
+
+## The whole casino is around you (not another background, not just its table).
+func _in_room() -> bool:
+	return _backdrop == Backdrop.ROOM and not _bare
 
 
 func _apply_perf() -> void:
 	if _vr:
 		get_viewport().msaa_3d = _perf_msaa()
-	_env.glow_enabled = _backdrop == Backdrop.ROOM and not _perf
+	_env.glow_enabled = _in_room() and not _perf
 	_casino.set_performance(_perf)
 	if _end_spot != null:
 		_end_spot.shadow_enabled = not _perf
@@ -5308,6 +5373,8 @@ func _build_scene() -> void:
 	light.rotation_degrees = Vector3(-50, 30, 0)
 
 	_sun = light
+	_swirl = SwirlSky.new()
+	add_child(_swirl)
 	_casino = CasinoRoom.new() # the "virtual room" background
 	add_child(_casino)
 
@@ -5369,6 +5436,10 @@ func _build_scene() -> void:
 		_set_backdrop(Backdrop.ROOM)
 
 	_board.position.z = BOARD_FORWARD
+	if OS.has_environment("BALATRO_VR_STATS") or OS.has_environment("BALATRO_VR_TOUR"):
+		_bench = Bench.new()
+		_bench.game = self
+		add_child(_bench)
 	_register_calibratable("Spieltafel", _board)
 	_register_calibratable("Blind-Chip", _chip)
 	_score_tower = ScoreTower.new() # the blind's score so far against its target, beside the chip
@@ -6360,6 +6431,8 @@ func _apply_table_fun(state: Dictionary, in_run: bool) -> void:
 		(_play_stand.get_node("Discards") as Label3D).text = "DISCARDS  %d" % int(r.get("discards_left", 0))
 
 	_lever.set_shop(bool(state.get("shop_open", false)), bool(state.get("can_reroll", false)), int(state.get("reroll_cost", 0)))
+	if state.get("background") is Dictionary:
+		_swirl.set_colours(state["background"])
 	_planets.visible = in_run
 	_planets.set_levels(state.get("hand_levels", []) if in_run else [])
 	_planets.set_halved(in_run and _boss_key == "bl_flint") # The Flint: base chips and mult halved
@@ -7425,6 +7498,7 @@ var _released := {}              # hand card id -> time it was let go to be play
 var _flights: Array = []         # cards flying somewhere, see _fly()
 var _tension := false
 var _calm := false               # Calm Lights: no flashes, flicker or pulsing (photosensitive players)
+var _bare := false               # Performance: Max: of the casino only the table, see _next_perf()
 var _perf := true                # Performance mode for the headset's GPU, see _set_perf()
 var _hands_on := true            # Jimbo's gloves shown
 var _jimbo_on := true            # "VR: Jimbo": he sits at the casino table
@@ -7503,7 +7577,7 @@ func _animate_game_feel(delta: float) -> void:
 	# the room's sounds follow the game's sound volume and go quiet in the last hand
 	_casino.ambience.volume = clampf(_sounds.last_volume / 0.15, 0.0, 1.5)
 	_casino.ambience.hush = move_toward(_casino.ambience.hush, 1.0 if _tension else 0.0, delta * 0.7)
-	if _backdrop == Backdrop.ROOM: # the last hand: the room's own light and the haze go dark too
+	if _in_room(): # the last hand: the room's own light and the haze go dark too
 		var a := _casino.tension_amount()
 		_env.ambient_light_color = Color(0.2, 0.17, 0.26).lerp(Color(0.02, 0.015, 0.03), a)
 		_env.glow_intensity = 0.55 if _calm else 0.8 # Calm Lights: softer bloom halos
@@ -8090,7 +8164,7 @@ const END_DARK := 7.0            # how long the room stays dark after a game ove
 ## Lost: the lights go out, a single spotlight falls on Jimbo, the room goes quiet - then slowly
 ## everything comes back.
 func _run_end_scene(won: bool) -> void:
-	if _backdrop != Backdrop.ROOM:
+	if not _in_room():
 		return # passthrough / green: the confetti says it
 	_end_t = 0.0
 	_end_won = won

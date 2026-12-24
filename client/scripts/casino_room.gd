@@ -63,6 +63,10 @@ var _dim_applied := -1.0
 var _dimmed_shafts: Array = []     # light cones of the ceiling spots and wall lamps: {"mat", "base"}
 var _swirl_mat: ShaderMaterial    # the big screen on the far wall
 var _machines: CasinoMachines
+var table_only := false            # the card table stands alone (the swirl background), see set_table_only()
+var _table_home: Node3D            # ... and lives here meanwhile, the room itself is hidden
+var _lamp: Array[Node3D] = []      # the pendant lamp's parts (it hangs from the ceiling)
+var _table_leg: MeshInstance3D
 var ambience: CasinoAmbience       # the room's sounds
 var _boss_room: BossRoom           # what each boss blind does to the room
 var _boss_tint := Color(3.2, 0.25, 0.2)
@@ -353,7 +357,27 @@ func _update_mood(delta: float) -> void:
 		light.light_energy = 1.4 * boost * (0.6 + 0.6 * alarm if tinted else 1.0)
 
 
+## Only the card table, without the room round it: far less for the headset to draw. The room is hidden
+## (so are its lamps), the table moves out of it for the time; its own lamp still lights it, unseen.
+func set_table_only(on: bool) -> void:
+	if on == table_only:
+		return
+	table_only = on
+	if _table_home == null:
+		_table_home = Node3D.new()
+		add_sibling(_table_home)
+	for n in [_table, _table_base]:
+		n.reparent(_table_home if on else self)
+	for part in _lamp:
+		part.visible = not on
+	if not on:
+		_table_leg.position.y = -0.75
+		_table_leg.scale.y = 1.0
+
+
 func _process(delta: float) -> void:
+	if table_only and _flicker != null:
+		_update_mood(delta) # (the neon round the table)
 	if not visible or _flicker == null:
 		return
 	_update_mood(delta)
@@ -415,6 +439,10 @@ func place_table(layout: Transform3D, table_y: float) -> void:
 	_table.global_transform = Transform3D(yaw, origin)
 	_table_base.global_position = Vector3(origin.x, floor_y, origin.z)
 	_table_base.global_basis = yaw
+	if table_only: # no floor to hide the end of the leg: exactly as long as it has to be
+		var leg := maxf(table_y - floor_y - 0.15, 0.1)
+		_table_leg.scale.y = leg / 1.2
+		_table_leg.position.y = -0.15 - leg * 0.5
 	if _chip_mountain == null: # built once the table height is known (it reaches up to the ceiling)
 		_chip_mountain = ChipMountain.new()
 		_chip_mountain.ceiling = ROOM_HEIGHT + floor_y - table_y - 0.05
@@ -797,6 +825,7 @@ func _build_haze() -> void:
 	dust.mesh = mote
 	dust.position = Vector3(LAMP_X, 0.75, -0.1)
 	_table.add_child(dust)
+	_lamp.append_array([beam, dust]) # (its light beam and the dust in it go with the lamp)
 	# ceiling spots over the machines along the side walls: real light and a visible cone
 	for x in [-ROOM_HALF.x + 0.7, ROOM_HALF.x - 0.7]:
 		for z in [ROOM_CENTER_Z - 2.1, ROOM_CENTER_Z + 1.5]:
@@ -885,7 +914,7 @@ func _build_card_table() -> void:
 	# wooden apron, neon under-glow, and a strong central leg
 	_slab(_table, _table_outline(-RAIL_WIDTH + 0.004), -0.15, -0.032, _wood)
 	_ring(_table, _table_outline(-RAIL_WIDTH - 0.004), _table_outline(-RAIL_WIDTH + 0.008), -0.156, -0.146, _neon_mat(NEON_CYAN, 0.8))
-	_cyl(_table, 0.14, 0.1, 1.2, Vector3(0, -0.75, 0), _wood) # long enough for any table height; the floor hides the rest
+	_table_leg = _cyl(_table, 0.14, 0.1, 1.2, Vector3(0, -0.75, 0), _wood) # long enough for any table height; the floor hides the rest
 	_table_base = Node3D.new()
 	add_child(_table_base)
 	var foot := _cyl(_table_base, 0.45, 0.5, 0.06, Vector3(0, 0.03, 0), _wood, 48)
@@ -895,6 +924,7 @@ func _build_card_table() -> void:
 	# pendant lamp above the table: it lights the jokers on the table (shifted right, so the chip
 	# mountain on the left end can grow up to the ceiling past it)
 	var lamp_x := LAMP_X
+	var before_lamp := _table.get_child_count()
 	var shade := _mat(Color(0.02, 0.02, 0.025), 0.3)
 	_box(_table, Vector3(LAMP_WIDTH, 0.08, 0.32), Vector3(lamp_x, 1.48, -0.1), shade)
 	_box(_table, Vector3(LAMP_WIDTH, 0.02, 0.34), Vector3(lamp_x, 1.53, -0.1), _gold)
@@ -905,6 +935,8 @@ func _build_card_table() -> void:
 	under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for x in [-0.5, 0.5]:
 		_cyl(_table, 0.008, 0.008, 1.6, Vector3(lamp_x + x, 1.53 + 0.8, -0.1), _gold)
+	for i in range(before_lamp, _table.get_child_count()):
+		_lamp.append(_table.get_child(i))
 	var spot := SpotLight3D.new()
 	spot.light_color = WARM
 	spot.light_energy = 2.5
