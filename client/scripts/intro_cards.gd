@@ -51,7 +51,7 @@ static func remember_atlas(data: Dictionary) -> void:
 	DirAccess.make_dir_recursive_absolute(CACHE)
 	var png := FileAccess.open(CACHE + "/%s.png" % name, FileAccess.WRITE)
 	if png != null:
-		png.store_buffer(Marshalls.base64_to_raw(str(data.get("png", ""))))
+		png.store_buffer(data["png"])
 	var meta := FileAccess.open(CACHE + "/%s.json" % name, FileAccess.WRITE)
 	if meta != null:
 		meta.store_string(JSON.stringify({"px": data.get("px", 71), "py": data.get("py", 95), "scale": data.get("scale", 1.0)}))

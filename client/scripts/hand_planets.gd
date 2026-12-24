@@ -238,6 +238,14 @@ func set_levels(levels: Array) -> void:
 		_planets[names[i]]["slot"] = TAU * i / names.size()
 
 
+## Saturn with its label: everything a planet draws, made ahead of the first one (main.gd: _warm_up).
+static func sample() -> Node3D:
+	var h := HandPlanets.new()
+	h.set_levels([{"name": "Straight", "level": 1, "chips": 1234567890, "mult": 1, "played": 1}])
+	(h._planets["Straight"]["label"] as Label3D).text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789.,:()+-"
+	return h
+
+
 ## Diameter in metres: clearly bigger with every level.
 static func planet_size(level: int) -> float:
 	return 0.12 + 0.07 * clampi(level - 1, 0, 14)

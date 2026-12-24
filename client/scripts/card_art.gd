@@ -15,14 +15,29 @@ static func has_atlas(name) -> bool:
 	return _atlases.has(str(name))
 
 
-static func add_atlas(data: Dictionary) -> void:
-	var name := str(data.get("name", ""))
+## The slow half of an atlas message (JSON, base64, PNG, mipmaps), without touching the scene: runs on
+## a worker thread, or a big sheet would hold up the picture in the headset. {} if unreadable.
+static func decode_atlas(line: PackedByteArray) -> Dictionary:
+	var msg = JSON.parse_string(line.get_string_from_utf8())
+	if not (msg is Dictionary) or not (msg.get("data") is Dictionary):
+		return {}
+	var data: Dictionary = msg["data"]
+	var png := Marshalls.base64_to_raw(str(data.get("png", "")))
 	var img := Image.new()
-	var err := img.load_png_from_buffer(Marshalls.base64_to_raw(str(data.get("png", ""))))
-	if err != OK or name == "":
-		push_warning("Textur-Atlas '%s' konnte nicht geladen werden (Fehler %d)" % [name, err])
-		return
+	var err := img.load_png_from_buffer(png)
+	if err != OK or str(data.get("name", "")) == "":
+		push_warning("Textur-Atlas '%s' konnte nicht geladen werden (Fehler %d)" % [data.get("name", ""), err])
+		return {}
 	img.generate_mipmaps()
+	data["png"] = png
+	data["image"] = img
+	return data
+
+
+## `data` as decode_atlas returned it.
+static func add_atlas(data: Dictionary) -> void:
+	var name := str(data["name"])
+	var img: Image = data["image"]
 	var scale: float = data.get("scale", 1.0)
 	_atlases[name] = {
 		"tex": ImageTexture.create_from_image(img),
@@ -45,6 +60,21 @@ static func add_atlas(data: Dictionary) -> void:
 		if key.begins_with(name + "|"):
 			_lucky_materials.erase(key)
 	_edition_materials.clear() # they mix two atlases: simply rebuild them
+
+
+static func has_all(names: Array) -> bool:
+	return names.all(has_atlas)
+
+
+## One card with each of the special looks, to have their shaders ready (main.gd: _warm_up).
+static func samples() -> Node3D:
+	var node := Node3D.new()
+	var base := {"ca": "centers", "cp": [1, 0], "fa": "cards_1", "fp": [0, 0]}
+	for extra in [{"ed": "foil"}, {"db": true}, {"gr": true}, {"key": "m_glass"}, {"key": "m_lucky"}]:
+		var card := Node3D.new()
+		node.add_child(card)
+		apply_layers(card, card_layers(base.merged(extra)), Vector2.ONE, 0.0)
+	return node
 
 
 static func clear() -> void:

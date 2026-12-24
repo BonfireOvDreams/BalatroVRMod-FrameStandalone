@@ -3,6 +3,7 @@ extends Node
 ## Measuring, off unless asked for with environment variables:
 ##  BALATRO_VR_STATS=1        every 5 s a [stats] line with frame times (and the battery's watts on a Linux
 ##                            headset); [hitch] for a dropped frame, [slow] for a message that caused one
+##  BALATRO_VR_NO_HEADSET=1  the VR table in a window (with --xr-mode off)
 ##  BALATRO_VR_TOUR=8         shows every background for 8 seconds ...
 ##  BALATRO_VR_TOUR_RUN=1     ... in a NEW RUN (this replaces the saved run: use a throwaway save folder)
 ##  BALATRO_VR_SHOTS=<folder> ... and saves a picture of each, then quits (without a headset only)
@@ -13,7 +14,12 @@ var _stats := OS.has_environment("BALATRO_VR_STATS")
 
 
 func _ready() -> void:
+	if OS.has_environment("BALATRO_VR_NO_HEADSET"): # sitting at the table, looking down at it a little
+		(func() -> void: game._head.transform = Transform3D(Basis(Vector3.RIGHT, -0.35), Vector3(0, 1.45, 0.1))).call_deferred()
 	if _stats:
+		get_tree().process_frame.connect(_frame_began)
+		RenderingServer.frame_pre_draw.connect(func() -> void: _scripts = Time.get_ticks_usec())
+		RenderingServer.frame_post_draw.connect(func() -> void: _drawn = Time.get_ticks_usec())
 		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 		var timer := Timer.new()
 		timer.wait_time = 5.0
@@ -24,14 +30,37 @@ func _ready() -> void:
 		get_tree().create_timer(12.0).timeout.connect(_tour)
 
 
-func _process(delta: float) -> void:
-	if _stats and delta > 0.04:
-		printerr("[hitch] %.0f ms  %s  planets %d" % [delta * 1000.0, str(game._state.get("state_name", "")),
-				game._planets._planets.size() if game._planets != null else 0])
+## What the frame before this one did: [start, scripts done, drawn] in µs, messages, new shader pipelines.
+const PIPELINES := {"mesh": Performance.PIPELINE_COMPILATIONS_MESH, "surface": Performance.PIPELINE_COMPILATIONS_SURFACE,
+		"draw": Performance.PIPELINE_COMPILATIONS_DRAW, "special": Performance.PIPELINE_COMPILATIONS_SPECIALIZATION}
+var _start := 0
+var _scripts := 0
+var _drawn := 0
+var _messages := ""
+var _pipelines := {}
+
+
+func _frame_began() -> void:
+	var now := Time.get_ticks_usec()
+	var made := ""
+	for k in PIPELINES:
+		var n := int(Performance.get_monitor(PIPELINES[k]))
+		if n != int(_pipelines.get(k, 0)):
+			made += " %s+%d" % [k, n - int(_pipelines.get(k, 0))]
+		_pipelines[k] = n
+	if _start > 0 and now - _start > 25000:
+		printerr("[hitch] %.0f ms  scripts %.0f  drawing %.0f  %s  pipelines%s  messages%s" % [(now - _start) / 1000.0,
+				(_scripts - _start) / 1000.0, (_drawn - _scripts) / 1000.0, str(game._state.get("state_name", "")), made, _messages])
+	_start = now
+	_messages = ""
 
 
 func message_took(line: String, ms: float) -> void:
-	if _stats and ms > 12.0:
+	if not _stats:
+		return
+	if ms > 2.0:
+		_messages += " %s %.0f ms," % [line.substr(9, 26).replace('"', ""), ms]
+	if ms > 12.0:
 		printerr("[slow] %.0f ms  %d kB  %s" % [ms, line.length() / 1024, line.left(60)])
 
 

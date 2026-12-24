@@ -81,6 +81,7 @@ const SPIN_DOCTOR_SPEED := 20.0  # rad/s (about 3 turns a second): a really hard
 const TEST_TOOLS := false         # joker gallery + boss preview in the VR menu (true while developing)
 const WHEEL_MODES := ["Off", "Deterministic", "Real"]
 const TOWER_AFTER_STATES := ["NEW_ROUND", "ROUND_EVAL", "GAME_OVER"] # the score tower stays until the shop
+const ALL_ATLASES := "cards_1 centers Joker Tarot Booster Voucher blind_chips tags stickers chips shop_sign"
 const SOLATRO_PASS := ["vr_flags", "need_atlas", "slider", "menu"] # still for the game while Solatro runs
 const ROUND_STATES := ["SELECTING_HAND", "HAND_PLAYED", "DRAW_TO_HAND"] # chip only while a blind is being played
 const CHIP_HIT_RADIUS := 0.13                   # how close the hand must be to "lay cards on it"
@@ -386,8 +387,12 @@ func _poll_network() -> void:
 		var nl := _rx.find(10, start)
 		if nl < 0:
 			break
-		var line := _rx.slice(start, nl).get_string_from_utf8()
+		var raw := _rx.slice(start, nl)
 		start = nl + 1
+		if raw.slice(0, 15).get_string_from_ascii() == '{"type":"atlas"':
+			_decode_atlas(raw)
+			continue
+		var line := raw.get_string_from_utf8()
 		if line.begins_with('{"type":"scene"'):
 			_scene_lines += 1
 			latest_scene = line
@@ -493,16 +498,61 @@ func _handle_message_now(line: String) -> void:
 				GameFont.apply_to(self) # every label that already exists; new ones via _on_node_added
 		"intro":
 			IntroCards.remember_assets(msg["data"])
-		"atlas":
-			IntroCards.remember_atlas(msg["data"])
-			CardArt.add_atlas(msg["data"])
-			if _tut_run != null and _tut_run.active:
-				_tut_run.redraw() # the tutorial's cards and Jimbo's picture
-			elif _solatro != null and _solatro.active:
-				_solatro.redraw() # Solatro's own cards: drawn again, a picture may have been missing (slow PCs)
-			elif not _last_scene.is_empty():
-				_apply_scene(_last_scene) # redraw with the new textures right away
-			_apply_state(_state)
+
+
+## Card pictures are decoded on a worker thread; _add_atlas gets the finished picture a few frames later.
+func _decode_atlas(raw: PackedByteArray) -> void:
+	_atlas_tasks.append(WorkerThreadPool.add_task(func() -> void:
+		_add_atlas.call_deferred(CardArt.decode_atlas(raw))))
+
+
+func _add_atlas(data: Dictionary) -> void:
+	for id in _atlas_tasks.duplicate():
+		if WorkerThreadPool.is_task_completed(id):
+			WorkerThreadPool.wait_for_task_completion(id) # (frees it)
+			_atlas_tasks.erase(id)
+	if data.is_empty():
+		return
+	IntroCards.remember_atlas(data)
+	CardArt.add_atlas(data)
+	if _tut_run != null and _tut_run.active:
+		_tut_run.redraw() # the tutorial's cards and Jimbo's picture
+	elif _solatro != null and _solatro.active:
+		_solatro.redraw() # Solatro's own cards: drawn again, a picture may have been missing (slow PCs)
+	elif not _last_scene.is_empty():
+		_apply_scene(_last_scene) # redraw with the new textures right away
+	_apply_state(_state)
+
+
+## Once all card pictures are there (Balatro is still starting then): makes everything a run needs for the first time -
+## a planet, the card effects, the shop's items - so their shaders and letters are ready before you play.
+func _warm_up() -> void:
+	_warmed = true
+	var holder := Node3D.new() # in view, but too small to see
+	(_head if _vr else _camera).add_child(holder)
+	holder.position = Vector3(0, 0, -2.0)
+	holder.scale = Vector3.ONE * 0.0005
+	holder.add_child(HandPlanets.sample())
+	await get_tree().process_frame
+	holder.add_child(CardArt.samples())
+	await get_tree().process_frame
+	var shop: bool = _vr and _counter != null and not _state.get("in_run", false)
+	if shop:
+		var items: Array = []
+		for kind in [["shop_jokers", "Joker"], ["shop_vouchers", "Voucher"], ["shop_booster", "Booster"]]:
+			items.append({"k": "c", "area": kind[0], "ca": kind[1], "cp": [0, 0], "cost": 1234567890, "id": -900 - items.size()})
+		_counter.sync(items, 0)
+	for i in 5:
+		await get_tree().process_frame
+	# the materials stay: Godot drops a shader with the last material that uses it
+	for node in holder.find_children("*", "GeometryInstance3D", true, false) \
+			+ (_counter.find_children("*", "GeometryInstance3D", true, false) if shop else []):
+		_warm_materials.append(node.material_override)
+		if node is MeshInstance3D and node.mesh != null and node.mesh.get_surface_count() > 0:
+			_warm_materials.append(node.mesh.surface_get_material(0))
+	if shop:
+		_counter.sync([], 0)
+	holder.queue_free()
 
 
 ## New 3D labels (board texts, tooltips, joker signs ...) get the game font as soon as it is known.
@@ -575,7 +625,7 @@ func _set_connected(on: bool) -> void:
 	print("Balatro connected" if on else "Balatro disconnected")
 	if not on:
 		_printed_state = ""
-		_menu_atlas_asked = false
+		_atlases_asked = false
 		_last_scene = {}
 	_status3d.visible = not on and not _intro.is_showing()
 	_set_status("Connected" if on else WAITING_STATUS)
@@ -732,6 +782,11 @@ func _apply_state(state: Dictionary) -> void:
 	_state = state
 	if state.is_empty():
 		return
+	if not _atlases_asked: # all card pictures now: loading them in the shop would interrupt the run
+		_atlases_asked = true
+		_send({"cmd": "need_atlas", "names": ALL_ATLASES}) # (one string: commands are flat)
+	if not _warmed and CardArt.has_all(ALL_ATLASES.split(" ")):
+		_warm_up()
 	var in_run: bool = state.get("in_run", false)
 	if in_run and _vr and not state.get("solatro", false):
 		_ach.add("welcome") # (only counts once)
@@ -829,9 +884,6 @@ func _apply_state(state: Dictionary) -> void:
 	if not _menu_on:
 		_new_run_open = false # (left the main menu: next time it starts with the menu again)
 	if _menu_on:
-		if not _menu_atlas_asked: # the Solatro cards on the menu table need the card pictures
-			_menu_atlas_asked = true
-			_send({"cmd": "need_atlas", "names": "cards_1 centers"}) # (one string: commands are flat)
 		_main_menu.hands = [_left, _right]
 		_main_menu.sync(menu, func(key: String) -> Color: return DECK_COLORS.get(key, Color(0.8, 0.2, 0.2)))
 		if menu.get("setup") is Dictionary:
@@ -5266,6 +5318,9 @@ func _set_room_reverb(on: bool) -> void:
 
 
 func _start_xr() -> bool:
+	if OS.has_environment("BALATRO_VR_NO_HEADSET"): # tests: the VR table in a window
+		_bare = true
+		return true
 	_xr = XRServer.find_interface("OpenXR")
 	if _xr == null:
 		return false
@@ -7540,7 +7595,10 @@ var _wheel: WheelSpin            # the Wheel of Fortune card's wheel (while it i
 var _wheel_mode := "Real"        # "VR: Wheel of Fortune": Off / Deterministic / Real (see _set_wheel)
 var _solatro: SolatroGame        # SOLATRO, the solo card game (the game itself waits in its menu)
 var _tower_last: Array = []      # [score, target] of the blind last played (shown on through cash out)
-var _menu_atlas_asked := false   # card pictures asked for once per connection (menu table)
+var _atlas_tasks: Array[int] = [] # card pictures still being decoded (see _decode_atlas)
+var _warmed := false             # see _warm_up
+var _warm_materials: Array = []
+var _atlases_asked := false   # card pictures asked for once per connection 
 var _solatro_hints: Array = []   # times of Solatro's messages still floating (to stack them)
 var _solatro_cache := {}         # "scene" / "state": the game's latest, shown again when Solatro ends
 var _tut_run: TutorialRun        # the VR TUTORIAL from the menu table (uses _solatro_cache too)
