@@ -9,7 +9,7 @@ Play [Balatro](https://www.playbalatro.com/) in virtual reality, standalone on a
 - the casino table as the main menu, Solatro – a solo card game on the table – and VR achievements
 
 
-**Steam Frame:** this fork adds a version that runs on the headset itself, as a single AppImage. Download it from [Releases](https://github.com/BonfireOvDreams/BalatroVRMod-Standalone/releases); see [frame/README-FRAME.md](frame/README-FRAME.md). Everything below is about the Quest version.
+**Steam Frame:** this fork adds a version that runs on the headset itself, as a single AppImage. Download it from [Releases](https://github.com/BonfireOvDreams/BalatroVRMod-FrameStandalone/releases); see [frame/README-FRAME.md](frame/README-FRAME.md). Everything below is about the Quest version.
 
 Watch the Showcase Trailer here: https://youtu.be/jdWvll1mY_0
 
