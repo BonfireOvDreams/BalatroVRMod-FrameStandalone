@@ -3,7 +3,7 @@
 #   1. your Balatro with the BalatroVRBridge mod (BalatroVR.love), hidden, in native LÖVE
 #   2. the VR client (BalatroInVR + .pck), Godot on SteamVR's OpenXR
 # Saves and settings: save/   Logs: host.log, client.log (client.prev.log: the time before)
-# Optional: settings.env, e.g. BALATRO_VR_SCALE_MAX=1.3 (sharpness, see README-FRAME.md)
+# Optional: settings.env, e.g. BALATRO_VR_SCALE_MAX=1.2 (sharpness, see README-FRAME.md)
 D="$(dirname "$(realpath "$0")")"; cd "$D" || exit 1
 unset LD_PRELOAD
 [ -f settings.env ] && { set -a; . ./settings.env; set +a; }

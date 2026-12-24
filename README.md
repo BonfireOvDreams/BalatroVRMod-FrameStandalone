@@ -9,6 +9,8 @@ Play [Balatro](https://www.playbalatro.com/) in virtual reality, standalone on a
 - the casino table as the main menu, Solatro – a solo card game on the table – and VR achievements
 
 
+**Steam Frame:** this fork adds a version that runs on the headset itself, with an installer. Download it from [Releases](https://github.com/BonfireOvDreams/BalatroVRMod-Standalone/releases); see [frame/README-FRAME.md](frame/README-FRAME.md). Everything below is about the Quest version.
+
 Watch the Showcase Trailer here: https://youtu.be/jdWvll1mY_0
 
 You need your own copy of Balatro: the Balatro VR Host app is built on your own machine from your own `Balatro.exe`, and the client takes all card art, sounds and the font from that running game – **no game files from Balatro are included here.** The built `BalatroVRHost.apk` contains your copy of the game: never share it or attach it to a release; only the client APK (`BalatroInVR-Quest.apk`) can be distributed. Fan project, not affiliated with LocalThunk or Playstack.
@@ -56,4 +58,4 @@ Open an [issue](https://github.com/alextreumer/BalatroVRMod/issues) and attach, 
 
 GPL-3.0 – see [LICENSE](LICENSE). Balatro and its art belong to LocalThunk and Playstack and are not covered by this license.
 
-By [Under the VRadar](https://www.youtube.com/@UnderTheVRadar).
+The VR mod is by [Under the VRadar](https://www.youtube.com/@UnderTheVRadar) ([original](https://github.com/alextreumer/BalatroVRMod)), the standalone Quest version by [BaLaurent](https://github.com/BaLaurent/BalatroVRMod-Standalone), the Steam Frame version by BonfireOvDreams, written with Claude.

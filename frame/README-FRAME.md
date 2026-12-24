@@ -48,8 +48,8 @@ Measured in play with Performance: Max, whole headset:
 
 | SteamOS profile | Frame rate | GPU limit | Power |
 |---|---|---|---|
-| Performance | 80 fps (80 Hz) | 903 MHz | 15.0 W |
-| Playtime | 36 fps (72 Hz) | 629 MHz | 11.1 W |
+| Performance | 80 fps (80 Hz) | 903 MHz | about 15 W |
+| Playtime | 36 fps (72 Hz) | 629 MHz | about 11 W |
 
 Playtime runs the game at half rate: about a quarter less power, but cards and hands move less smoothly. In between, keep
 the full frame rate and only lower the GPU clock in SteamOS's performance settings. The Dark background needs less power
@@ -70,3 +70,10 @@ Remove it from Steam, then delete `~/.local/share/BalatroVR` (your VR progress i
 ## Build this download yourself
 
 `python3 frame/package.py <version> --godot <godot 4.7.2>`; see the top of that file.
+
+## Credits and licence
+
+Built on [BalatroVRMod](https://github.com/alextreumer/BalatroVRMod) by Under the VRadar and its
+[standalone Quest version](https://github.com/BaLaurent/BalatroVRMod-Standalone) by BaLaurent. GPL-3.0; the source of
+this download is at https://github.com/BonfireOvDreams/BalatroVRMod-Standalone (branch `steam-frame`). A fan project, not
+affiliated with LocalThunk or Playstack: Balatro and its art belong to them.
