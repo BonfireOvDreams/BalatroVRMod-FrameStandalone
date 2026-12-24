@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Builds Release/BalatroVR-Frame-<version>.tar.gz, the download for the Steam Frame. Runs anywhere with Python 3
-and Godot 4.7.2; nothing of Balatro goes in (install.sh builds that half on the headset from the player's own copy).
+"""Builds Release/BalatroVR-Frame-<version>.AppImage, the download for the Steam Frame. Needs Python 3, Godot 4.7.2 and
+mksquashfs (on Windows the one in WSL is used); nothing of Balatro goes in (AppRun builds that half on the headset from
+the player's own copy).
 
     frame/package.py <version> --godot <godot 4.7.2 (console) executable> [--template <linux_release.arm64>]
 
@@ -9,6 +10,7 @@ import argparse
 import hashlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -20,6 +22,16 @@ WORK = os.path.join(ROOT, "frame", ".work")
 TEMPLATES = "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
 LOVE_DEB = "https://deb.debian.org/debian/pool/main/l/love/love_11.5-4_arm64.deb"
 LOVE_SHA256 = "6ff91219f82511b812c5a95e674e5dbf28c823ea33330377cb98ebc66a3f4106"
+RUNTIME = "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64"
+RUNTIME_SHA256 = "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"
+RUNTIME_LICENSE = "https://raw.githubusercontent.com/AppImage/type2-runtime/20251108/LICENSE"
+DESKTOP = """[Desktop Entry]
+Type=Application
+Name=Balatro in VR
+Exec=AppRun
+Icon=BalatroVR
+Categories=Game;
+"""
 GODOT_LICENSE = "https://raw.githubusercontent.com/godotengine/godot/4.7.2-stable/{}"
 FORBIDDEN = ("balatro.exe", "balatrovr.love", ".jkr", "vr_layout.cfg")
 
@@ -95,6 +107,23 @@ def love_files():
     sys.exit("love.deb: no data in it")
 
 
+def runtime():
+    data = cached("runtime-aarch64", lambda: fetch(RUNTIME))
+    if hashlib.sha256(data).hexdigest() != RUNTIME_SHA256:
+        sys.exit("runtime-aarch64: wrong checksum")
+    return data
+
+
+def squashfs(tar):
+    """The files of a tar archive as a squashfs image."""
+    shell = ["sh"] if shutil.which("mksquashfs") else ["wsl", "-e", "sh"]
+    r = subprocess.run(shell + ["-c", "d=$(mktemp -d) && mksquashfs - $d/a -tar -comp zstd -Xcompression-level 19 -b 256K "
+                                "-no-progress >&2 && cat $d/a; s=$?; rm -r $d; exit $s"], input=tar, capture_output=True)
+    if r.returncode or r.stdout[:4] != b"hsqs":
+        sys.exit("mksquashfs failed:\n" + r.stderr.decode(errors="replace"))
+    return r.stdout
+
+
 def export_client(godot):
     pck = os.path.join(WORK, "BalatroInVR.pck")
     base = [godot, "--headless", "--xr-mode", "off", "--path", os.path.join(ROOT, "client")]
@@ -127,18 +156,23 @@ def main():
         engine = cached("linux_release.arm64", fetch_template)
     love, love_licence = love_files()
     text = lambda path: repo(path).replace(b"\r\n", b"\n")  # (a Windows checkout may have changed the line ends)
+    icon = repo("client/icon_src/logo_icon_1024.png")
     files = {
-        "install.sh": text("frame/install.sh"),
+        "AppRun": text("frame/AppRun"),
+        "steam_entry.py": text("frame/steam_entry.py"),
+        "version": (args.version + "\n").encode(),
+        "BalatroVR.desktop": DESKTOP.encode(),
+        "BalatroVR.png": icon,
+        ".DirIcon": icon,
         "README.md": text("frame/README-FRAME.md"),
         "LICENSE": text("LICENSE"),
         "licenses/love.txt": love_licence,
         "licenses/godot.txt": cached("godot-license.txt", lambda: fetch(GODOT_LICENSE.format("LICENSE.txt"))),
         "licenses/godot-third-party.txt": cached("godot-copyright.txt", lambda: fetch(GODOT_LICENSE.format("COPYRIGHT.txt"))),
-        "files/BalatroInVR": engine,
-        "files/BalatroInVR.pck": export_client(args.godot),
-        "files/love-11.5": love,
-        "files/launch.sh": text("frame/launch.sh"),
-        "files/icon.png": repo("client/icon.png"),
+        "licenses/appimage-runtime.txt": cached("runtime-license.txt", lambda: fetch(RUNTIME_LICENSE)),
+        "bin/BalatroInVR": engine,
+        "bin/BalatroInVR.pck": export_client(args.godot),
+        "bin/love-11.5": love,
         "host/frame/build_love.py": text("frame/build_love.py"),
         "host/quest/host/build_host.py": text("quest/host/build_host.py"),
         "host/BalatroMod/BalatroVRBridge/BalatroVRBridge.lua": text("BalatroMod/BalatroVRBridge/BalatroVRBridge.lua"),
@@ -146,15 +180,23 @@ def main():
     for name in files:
         if name.lower().endswith(FORBIDDEN):
             sys.exit(f"{name} must never be shared")
-    top = f"BalatroVR-Frame-{args.version}"
-    os.makedirs(os.path.join(ROOT, "Release"), exist_ok=True)
-    out = os.path.join(ROOT, "Release", top + ".tar.gz")
-    with tarfile.open(out, "w:gz") as t:
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w") as t:
+        folders = {"/".join(n.split("/")[:i]) for n in files for i in range(1, n.count("/") + 1)}
+        for name in sorted(folders):
+            info = tarfile.TarInfo(name)
+            info.type, info.mode = tarfile.DIRTYPE, 0o755
+            t.addfile(info)
         for name, data in files.items():
-            info = tarfile.TarInfo(f"{top}/{name}")
+            info = tarfile.TarInfo(name)
             info.size = len(data)
-            info.mode = 0o755 if name in ("install.sh", "files/BalatroInVR", "files/love-11.5", "files/launch.sh") else 0o644
+            info.mode = 0o755 if name in ("AppRun", "bin/BalatroInVR", "bin/love-11.5") else 0o644
             t.addfile(info, io.BytesIO(data))
+    os.makedirs(os.path.join(ROOT, "Release"), exist_ok=True)
+    out = os.path.join(ROOT, "Release", f"BalatroVR-Frame-{args.version}.AppImage")
+    with open(out, "wb") as f:
+        f.write(runtime() + squashfs(archive.getvalue()))
+    os.chmod(out, 0o755)
     print(f"{out}: {os.path.getsize(out) / 1e6:.0f} MB")
 
 

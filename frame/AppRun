@@ -1,0 +1,84 @@
+#!/bin/bash
+# Balatro in VR on the Steam Frame: what the AppImage runs.
+#   Opened from anywhere (a double click): sets itself up in ~/.local/share/BalatroVR and in Steam. Nothing restarts.
+#     [--balatro /path/to/Balatro.exe] [--dir FOLDER] [--no-steam]
+#   Opened from that folder (Steam does): plays. Two halves talk over 127.0.0.1:27801:
+#     1. your Balatro with the BalatroVRBridge mod (BalatroVR.love), hidden, in native LÖVE
+#     2. the VR client (BalatroInVR + .pck), Godot on SteamVR's OpenXR
+# In the folder: save/ (saves and settings), host.log, client.log (client.prev.log: the time before) and, if you
+# make one, settings.env, e.g. BALATRO_VR_SCALE_MAX=1.2 (see README-FRAME.md)
+set -uo pipefail
+APP="$(dirname "$(realpath "$0")")"
+VERSION="$(cat "$APP/version")"
+NAME="${BALATRO_VR_NAME:-Balatro in VR}"   # (another name for tests)
+FILE="$(realpath "${APPIMAGE:-$0}")"
+unset LD_PRELOAD   # Steam's overlay library
+
+window() { [ ! -t 1 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v kdialog >/dev/null; }
+say() { echo "$*"; if window; then kdialog --title "$NAME" --msgbox "$*"; fi; }
+die() { echo "ERROR: $*" >&2; if window; then kdialog --title "$NAME" --error "$*"; fi; exit 1; }
+
+find_balatro() { # every Steam library, the SD card's too
+	{ echo "$HOME/.local/share/Steam"
+		sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"$/\1/p' "$HOME/.local/share/Steam/steamapps/libraryfolders.vdf" 2>/dev/null
+	} | while read -r lib; do
+		if [ -f "$lib/steamapps/common/Balatro/Balatro.exe" ]; then echo "$lib/steamapps/common/Balatro/Balatro.exe"; break; fi
+	done
+}
+
+build_game() { # $1: folder, $2: Balatro.exe or ""
+	local exe="${2:-$(find_balatro)}" out
+	[ -n "$exe" ] || die "Balatro isn't installed on this headset. Install it from Steam, then open this file again."
+	[ -f "$exe" ] || die "$exe doesn't exist."
+	out="$(python3 "$APP/host/frame/build_love.py" "$exe" "$1/BalatroVR.love" 2>&1)" \
+		|| die "Couldn't prepare the game from $exe (Balatro 1.0.1o is needed):"$'\n'"$(tail -n 3 <<<"$out")"
+	echo "$VERSION" > "$1/installed"
+}
+
+play() {
+	local d="$1"; cd "$d" || exit 1
+	[ -f settings.env ] && { set -a; . ./settings.env; set +a; }
+	[ -f BalatroVR.love ] && [ "$(cat installed)" = "$VERSION" ] || build_game "$d" ""
+	local save="${BALATRO_VR_SAVE:-$d/save}"
+	pkill -f "love-11.5 $d/BalatroVR.love" 2>/dev/null
+	SDL_VIDEODRIVER=offscreen XDG_DATA_HOME="$save" "$APP/bin/love-11.5" "$d/BalatroVR.love" >host.log 2>&1 &
+	HOST=$!
+	trap 'kill $HOST 2>/dev/null' EXIT
+	[ -f client.log ] && mv client.log client.prev.log
+	XDG_DATA_HOME="$save" "$APP/bin/BalatroInVR" --xr-mode on --rendering-method mobile --rendering-driver vulkan >client.log 2>&1
+	echo "client exit $?" >>client.log
+	sleep 2   # let the game finish writing its save
+	exit 0
+}
+
+[ $# = 0 ] && [ -f "$(dirname "$FILE")/installed" ] && play "$(dirname "$FILE")"
+
+DIR="$HOME/.local/share/BalatroVR"; EXE=""; STEAM=1
+while [ $# -gt 0 ]; do case "$1" in
+	--balatro) EXE="${2:?--balatro needs a file}"; shift 2;;
+	--dir) DIR="$(realpath -m "${2:?--dir needs a folder}")"; shift 2;;
+	--no-steam) STEAM=0; shift;;
+	*) sed -n '2,10p' "$0"; exit 1;;
+esac; done
+[ "$(id -u)" != 0 ] || die "Don't run this as root."
+if pgrep -x BalatroInVR >/dev/null; then die "Balatro in VR is running: close it first."; fi
+missing="$(ldd "$APP/bin/love-11.5" "$APP/bin/BalatroInVR" | grep 'not found' | sort -u)"
+[ -z "$missing" ] || die "This SteamOS version lacks libraries the game needs:"$'\n'"$missing"
+
+mkdir -p "$DIR" || die "Can't write to $DIR."
+build_game "$DIR" "$EXE"
+TARGET="$DIR/BalatroVR.AppImage"
+if [ "$FILE" != "$TARGET" ]; then
+	cp "$FILE" "$TARGET.part" && chmod +x "$TARGET.part" && mv "$TARGET.part" "$TARGET" || die "Can't write to $DIR."
+fi
+cp "$APP/BalatroVR.png" "$DIR/icon.png"
+DONE="Balatro in VR $VERSION is ready."
+if [ "$STEAM" = 0 ]; then
+	say "$DONE Start it with $TARGET"
+elif python3 "$APP/steam_entry.py" "$NAME" "$TARGET" "$DIR/icon.png"; then
+	say "$DONE Start \"$NAME\" from your Steam library. You can delete the file you downloaded."
+elif command -v steamos-add-to-steam >/dev/null && steamos-add-to-steam "$TARGET" >/dev/null 2>&1; then
+	say "$DONE It is in your Steam library under Non-Steam, without its artwork."
+else
+	say "$DONE Steam couldn't be reached. Start Steam and open this file again, or add $TARGET as a Non-Steam Game."
+fi
