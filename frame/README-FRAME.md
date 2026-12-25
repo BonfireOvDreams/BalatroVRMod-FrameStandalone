@@ -25,7 +25,7 @@ Everything goes into `~/.local/share/BalatroVR`. It has its own Balatro profile:
 
 **`BalatroVR.love` in that folder contains your copy of Balatro: never share it.**
 
-## What is different from the Quest version
+## Made for the Frame
 
 - **Background: Swirl** (VR menu): the game's paint swirl all around you, in the colours the game has at the moment.
 - **Performance: Max** (VR menu): the casino reduced to its card table, with the swirl in the distance.
@@ -78,7 +78,7 @@ Remove it from Steam, then delete `~/.local/share/BalatroVR` (your VR progress i
 ## Credits and licence
 
 Built on [BalatroVRMod](https://github.com/alextreumer/BalatroVRMod) by Under the VRadar and its
-[standalone Quest version](https://github.com/BaLaurent/BalatroVRMod-Standalone) by BaLaurent. GPL-3.0; the source of
+[standalone version](https://github.com/BaLaurent/BalatroVRMod-Standalone) by BaLaurent. GPL-3.0; the source of
 this download is at https://github.com/BonfireOvDreams/BalatroVRMod-FrameStandalone (branch `steam-frame`). A fan project, not
 affiliated with LocalThunk or Playstack: Balatro and its art belong to them.
 It gets into Steam the way [PrimedFrame](https://github.com/simplysanatori/PrimedFrame) does.

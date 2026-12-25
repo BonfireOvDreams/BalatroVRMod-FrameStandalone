@@ -1,6 +1,6 @@
-# Balatro in VR
+# Balatro in VR for the Steam Frame
 
-Play [Balatro](https://www.playbalatro.com/) in virtual reality, standalone on a Meta Quest. Balatro runs on the headset itself (the **Balatro VR Host** app, built from your own copy of the game); a small mod (**BalatroVRBridge**) sends the whole game to a VR client built with Godot, which shows it around you in a virtual casino:
+Play [Balatro](https://www.playbalatro.com/) in virtual reality on the Steam Frame, with no PC while playing. Balatro runs hidden on the headset, from your own copy of the game; a small mod (**BalatroVRBridge**) sends the whole game to a VR client built with Godot, which shows it around you in a virtual casino:
 
 - your cards in your hand – grab them, play them on the stake chip, throw them over your shoulder to discard
 - jokers as 3D models on the table, booster packs to tear open, a reroll machine with a lever
@@ -8,54 +8,38 @@ Play [Balatro](https://www.playbalatro.com/) in virtual reality, standalone on a
 - a score tower and chip mountains that grow with your run
 - the casino table as the main menu, Solatro – a solo card game on the table – and VR achievements
 
-
-**Steam Frame:** this fork adds a version that runs on the headset itself, as a single AppImage. Download it from [Releases](https://github.com/BonfireOvDreams/BalatroVRMod-FrameStandalone/releases); see [frame/README-FRAME.md](frame/README-FRAME.md). Everything below is about the Quest version.
-
-Watch the Showcase Trailer here: https://youtu.be/jdWvll1mY_0
-
-You need your own copy of Balatro: the Balatro VR Host app is built on your own machine from your own `Balatro.exe`, and the client takes all card art, sounds and the font from that running game – **no game files from Balatro are included here.** The built `BalatroVRHost.apk` contains your copy of the game: never share it or attach it to a release; only the client APK (`BalatroInVR-Quest.apk`) can be distributed. Fan project, not affiliated with LocalThunk or Playstack.
+Showcase trailer of the original mod: https://youtu.be/jdWvll1mY_0
 
 ## Install
 
-You need a **Meta Quest 3 / 3S** in developer mode, a computer to build and install the apps once, and your own **Balatro** from Steam (`Balatro.exe`, version 1.0.1o). There is no download: both apps are built on your machine, the host one from your own copy of the game.
+You need a Steam Frame and your own **Balatro** (version 1.0.1o) installed on it from Steam. **No game files from Balatro are included here**; that part is made on your headset from your copy.
 
-1. Headset in developer mode, connected with USB, `adb devices` lists it.
-2. Install Godot 4.7.2, JDK 17 and the Android SDK (platform-tools, platforms 34 + 36, build-tools, NDK 25.2.9519653), and point Godot's editor settings at the SDK and JDK.
-3. From this repo:
-   ```
-   quest/fetch_deps.sh
-   quest/build_client.sh --install
-   python3 quest/host/build_host.py --balatro "<path>/Balatro.exe" --install
-   ```
-4. On the headset, turn on the controllers and open **Balatro VR Host** from the library (Unknown sources). It runs Balatro in the background and opens **Balatro in VR** by itself.
+1. On the headset, in desktop mode, download the AppImage from [Releases](https://github.com/BonfireOvDreams/BalatroVRMod-FrameStandalone/releases).
+2. Right-click it, **Properties**, **Permissions**, and allow it to run as a program. Then double-click it.
+3. Turn the controllers on and start **Balatro in VR** from your Steam library (Non-Steam).
 
-**[INSTALL.md](INSTALL.md) has every step in detail** (exact SDK packages, where the settings go, updating, troubleshooting).
+Steam and SteamVR don't restart, and your normal Balatro save isn't touched. To update, do the same with the new version.
+
+**[The Frame guide](frame/README-FRAME.md)** has the rest: settings, sharpness, battery use, known problems and uninstalling.
+
+## Reporting bugs
+
+Open an [issue](https://github.com/BonfireOvDreams/BalatroVRMod-FrameStandalone/issues) here, not with the original mod, and attach `client.log` and `host.log` from `~/.local/share/BalatroVR`. Never attach `BalatroVR.love`: it contains your copy of the game.
 
 ## Build it yourself
 
+`python3 frame/package.py <version> --godot <godot 4.7.2>` makes the AppImage; the top of that file says what it needs.
+
 - `client/` – the Godot 4.7 VR client (see `client/README.md` for all controls and features)
-- `BalatroMod/` – the Balatro mod, injected into the host app by `quest/host/build_host.py`
-- `quest/` – build scripts for the two Quest apps
+- `BalatroMod/` – the Balatro mod
+- `frame/` – the Steam Frame setup and packaging
+- `quest/` – from the version this is built on; the Frame setup uses its `host/build_host.py` to add the mod to Balatro
 - `Docs/` – the protocol between mod and client, architecture notes
 
-Everything is built with the scripts in `quest/` (details in `INSTALL.md`): Godot 4.7.2, JDK 17, the Android SDK and `adb` are required.
+Running Godot without a headset (scripts, imports, test renders): always pass `--xr-mode off`, otherwise OpenXR fails and Godot shows a "headset missing" message that blocks the run.
 
-1. `quest/fetch_deps.sh` – Godot Android export templates, OpenXR vendors plugin, signing keystore (once).
-2. `quest/build_client.sh [--install]` – exports the VR client to `Release/BalatroInVR-Quest.apk`.
-3. `python3 quest/host/build_host.py --balatro <path>/Balatro.exe [--install]` – builds `Release/BalatroVRHost.apk` from your own Balatro.
+## Credits and license
 
-For development, set `TEST_TOOLS := true` in `client/scripts/main.gd` (joker gallery and boss preview in the VR menu) and `TEST_MONEY = true` in `BalatroVRBridge.lua` (money and test buttons in Balatro).
+The VR mod is by [Under the VRadar](https://www.youtube.com/@UnderTheVRadar) ([original, for PC VR](https://github.com/alextreumer/BalatroVRMod)). The standalone version this is built on is by [BaLaurent](https://github.com/BaLaurent/BalatroVRMod-Standalone); go there for Meta Quest. The Steam Frame version is by BonfireOvDreams, written with Claude.
 
-Running Godot without a headset (scripts, imports, test renders): always pass `--xr-mode off`, otherwise OpenXR fails and Godot shows a "headset missing" message that blocks the run, e.g. `godot --headless --xr-mode off --path client -s res://tools/shrink_ai_models.gd -- ...`. Without `--headless` it opens a non-VR camera view for a quick look.
-
-### Reporting bugs
-
-Open an [issue](https://github.com/alextreumer/BalatroVRMod/issues) and attach, if you can:
-
-- the log lines from the headset: `adb logcat -s godot SDL/APP BalatroVRHost` (the mod's lines start with `[BalatroVR]`), and your headset model
-
-## License
-
-GPL-3.0 – see [LICENSE](LICENSE). Balatro and its art belong to LocalThunk and Playstack and are not covered by this license.
-
-The VR mod is by [Under the VRadar](https://www.youtube.com/@UnderTheVRadar) ([original](https://github.com/alextreumer/BalatroVRMod)), the standalone Quest version by [BaLaurent](https://github.com/BaLaurent/BalatroVRMod-Standalone), the Steam Frame version by BonfireOvDreams, written with Claude.
+GPL-3.0 – see [LICENSE](LICENSE). Fan project, not affiliated with LocalThunk or Playstack: Balatro and its art belong to them and are not covered by this license.
